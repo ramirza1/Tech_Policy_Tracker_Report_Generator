@@ -1,0 +1,18 @@
+# Secrets
+.env
+*.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Generated outputs (regenerated each cycle; large/transient)
+outputs/
+
+# Local manual-drop inputs (may contain bill data; keep out of git by default)
+inputs/Federal/*
+inputs/State/*
+!inputs/Federal/.gitkeep
+!inputs/State/.gitkeep

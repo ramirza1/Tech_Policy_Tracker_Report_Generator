@@ -1,0 +1,12 @@
+{
+    // Drop this file into <project-root>/.vscode/settings.json
+    // Works identically for both the Federal and State tracker projects.
+    // ${workspaceFolder} resolves to whichever folder you open in VS Code,
+    // so the path is portable — no machine-specific edits needed.
+
+    // Use the local venv instead of the global TPP-venv
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+
+    // Auto-activate the venv whenever a new terminal opens in this workspace
+    "python.terminal.activateEnvironment": true
+}
