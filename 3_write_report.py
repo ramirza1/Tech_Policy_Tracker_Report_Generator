@@ -46,6 +46,52 @@ from openpyxl.utils import get_column_letter
 
 
 # ===========================================================================
+# LegiScan status code lookup
+# ===========================================================================
+# Per LegiScan API user manual — "status" / "progress" event codes.
+LEGISCAN_STATUS_MAP = {
+    "0": "N/A (Pre-filed)",
+    "1": "Introduced",
+    "2": "Engrossed",
+    "3": "Enrolled",
+    "4": "Passed",
+    "5": "Vetoed",
+    "6": "Failed",
+    "7": "Override",
+    "8": "Chaptered",
+    "9": "Refer",
+    "10": "Report Pass",
+    "11": "Report DNP",
+    "12": "Draft",
+}
+
+
+def _humanize_status(val) -> str:
+    """Map a LegiScan status/progress code to its human-readable label.
+    Falls back to the raw value if it isn't a recognized code (so unexpected
+    or blank values still render instead of disappearing silently).
+    """
+    s = str(val).strip()
+    if s == "" or s.lower() == "nan":
+        return ""
+    try:
+        key = str(int(float(s)))  # handles "1", "1.0", 1, 1.0
+    except ValueError:
+        key = s
+    return LEGISCAN_STATUS_MAP.get(key, s)
+
+
+def _humanize_status_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of df with old_status/new_status converted to labels."""
+    if df.empty:
+        return df
+    df = df.copy()
+    for col in ("old_status", "new_status"):
+        if col in df.columns:
+            df[col] = df[col].apply(_humanize_status)
+    return df
+
+# ===========================================================================
 # Word report
 # ===========================================================================
 
@@ -176,6 +222,8 @@ def _add_status_table(doc: Document, df: pd.DataFrame) -> None:
         )
         return
 
+    df = _humanize_status_columns(df)
+
     cols = ["source", "state", "bill_number", "old_status", "new_status", "new_status_date"]
     labels = ["Source", "State", "Bill", "Was", "Now", "Date"]
     cols = [c for c in cols if c in df.columns]
@@ -305,7 +353,7 @@ def write_excel(
         ws2 = wb.create_sheet("Status Changes")
         _write_sheet(
             ws2,
-            combined_status,
+            _humanize_status_columns(combined_status),   
             ["source", "state", "bill_number", "title", "old_status",
              "new_status", "old_status_date", "new_status_date", "url"],
             ["Source", "State", "Bill", "Title", "Was", "Now",
