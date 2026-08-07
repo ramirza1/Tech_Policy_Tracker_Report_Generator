@@ -23,6 +23,12 @@ Design choices follow Anthropic's docx/xlsx authoring guidance:
   - Explicit page size (US Letter), Arial default font.
   - Tables given explicit widths; light borders; no unicode-bullet hacks.
   - Excel: professional font, frozen header row, sensible column widths.
+
+Pre-filed bills:
+  Bills with LegiScan status 0 (pre-filed / not yet formally introduced) are
+  excluded from the tracker, so they are also filtered out of the report here
+  via filter_prefiled(). This is the single source of truth for that rule;
+  Step 2 (copy generation) imports the same helper.
 """
 
 from __future__ import annotations
@@ -90,6 +96,37 @@ def _humanize_status_columns(df: pd.DataFrame) -> pd.DataFrame:
         if col in df.columns:
             df[col] = df[col].apply(_humanize_status)
     return df
+
+
+# ===========================================================================
+# Pre-filed (status 0) filtering — shared source of truth
+# ===========================================================================
+
+def _is_prefiled(val) -> bool:
+    """True if a raw LegiScan status value represents code 0 (pre-filed).
+    Tolerates "0", "0.0", 0, 0.0. Blank/non-numeric values are NOT pre-filed.
+    """
+    s = str(val).strip()
+    if s == "" or s.lower() == "nan":
+        return False
+    try:
+        return int(float(s)) == 0
+    except ValueError:
+        return False
+
+
+def filter_prefiled(df: pd.DataFrame, status_col: str = "status") -> pd.DataFrame:
+    """Drop pre-filed bills (LegiScan status 0).
+
+    These are not yet formally introduced and are excluded from the tracker,
+    so they should not appear in the report. If the status column is absent,
+    the frame is returned unchanged (nothing to filter on).
+    """
+    if df.empty or status_col not in df.columns:
+        return df
+    mask = df[status_col].apply(_is_prefiled)
+    return df[~mask].reset_index(drop=True)
+
 
 # ===========================================================================
 # Word report
@@ -257,6 +294,9 @@ def write_word_report(
     state_count: int,
     copy: dict,
 ) -> Path:
+    # Drop pre-filed (status 0) bills before anything is rendered.
+    combined_new = filter_prefiled(combined_new)
+
     doc = Document()
     section = doc.sections[0]
     section.page_width = Inches(8.5)
@@ -337,6 +377,9 @@ def write_excel(
     combined_new: pd.DataFrame,
     combined_status: pd.DataFrame,
 ) -> Path:
+    # Drop pre-filed (status 0) bills before writing the workbook.
+    combined_new = filter_prefiled(combined_new)
+
     wb = Workbook()
     ws = wb.active
     ws.title = "New Bills"
@@ -353,7 +396,7 @@ def write_excel(
         ws2 = wb.create_sheet("Status Changes")
         _write_sheet(
             ws2,
-            _humanize_status_columns(combined_status),   
+            _humanize_status_columns(combined_status),
             ["source", "state", "bill_number", "title", "old_status",
              "new_status", "old_status_date", "new_status_date", "url"],
             ["Source", "State", "Bill", "Title", "Was", "Now",

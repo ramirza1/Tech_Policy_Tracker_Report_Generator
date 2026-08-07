@@ -14,6 +14,12 @@ Degrades gracefully:
   - No OPENAI_API_KEY  -> returns clearly-labelled placeholder text so the rest
                           of the report still generates.
   - No new bills       -> returns a short "quiet week" message.
+
+Pre-filed bills:
+  Bills with LegiScan status 0 (pre-filed / not yet formally introduced) are
+  excluded from the tracker, so they are filtered out here BEFORE any copy is
+  written and BEFORE the federal/state counts are computed. The filter lives in
+  the outputs module (filter_prefiled) so there is one source of truth.
 """
 
 from __future__ import annotations
@@ -26,7 +32,49 @@ from dotenv import load_dotenv
 
 import config
 
+# Single source of truth for the status-0 (pre-filed) exclusion rule.
+# Imported from Step 3 so the two steps can never drift apart.
+try:
+    from importlib import import_module
+    _outputs = import_module("03_write_outputs")
+    filter_prefiled = _outputs.filter_prefiled
+except Exception:  # noqa: BLE001
+    # Fallback: if the module can't be imported (e.g. run in isolation),
+    # define an equivalent inline so filtering still happens.
+    def filter_prefiled(df: "pd.DataFrame", status_col: str = "status") -> "pd.DataFrame":
+        if df.empty or status_col not in df.columns:
+            return df
+
+        def _is_prefiled(val) -> bool:
+            s = str(val).strip()
+            if s == "" or s.lower() == "nan":
+                return False
+            try:
+                return int(float(s)) == 0
+            except ValueError:
+                return False
+
+        mask = df[status_col].apply(_is_prefiled)
+        return df[~mask].reset_index(drop=True)
+
+
 load_dotenv()
+
+
+def _recompute_counts(new_bills: pd.DataFrame) -> tuple[int, int]:
+    """Recompute (fed_count, state_count) from the (already filtered) frame.
+
+    Needed because filtering out pre-filed bills can change the totals, and the
+    counts passed in by the caller were computed before filtering. Uses the
+    'source' column ("Federal" / "State"); anything not equal to "Federal"
+    (case-insensitive) is treated as state.
+    """
+    if new_bills.empty or "source" not in new_bills.columns:
+        return 0, max(len(new_bills), 0)
+    src = new_bills["source"].astype(str).str.strip().str.lower()
+    fed = int((src == "federal").sum())
+    state = int(len(new_bills) - fed)
+    return fed, state
 
 
 def _build_bill_lines(new_bills: pd.DataFrame) -> tuple[str, int, int]:
@@ -153,6 +201,11 @@ def generate_copy(
     status_count: int,
 ) -> dict:
     """Returns {"linkedin_post": str, "email_digest": str}."""
+    # Drop pre-filed (status 0) bills first, then recompute the counts so the
+    # prompt (and placeholder copy) reflect only tracker-eligible bills.
+    new_bills = filter_prefiled(new_bills)
+    fed_count, state_count = _recompute_counts(new_bills)
+
     if fed_count + state_count == 0:
         msg = (
             f"No new technology-policy bills were identified this cycle ({date_str}). "

@@ -8,8 +8,8 @@ __pycache__/
 .venv/
 venv/
 
-# Generated outputs (regenerated each cycle; large/transient)
-outputs/
+# Generated outputs (regenerated each cycle; large/transient - keep public for now)
+# outputs/
 
 # Local manual-drop inputs (may contain bill data; keep out of git by default)
 inputs/Federal/*
